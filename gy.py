@@ -2953,6 +2953,8 @@ def get_or_create_term(taxonomy_url: str, name: str) -> int | None:
         return None
 
 def post_job_to_wordpress(job: dict) -> tuple:
+    if getattr(post_job_to_wordpress, "auth_rejected", False):
+        return None, None
     if not WP_BASE or not WP_USER or not WP_PASSWORD:
         log.warning("WP_USERNAME / WP_APP_PASSWORD not set — skipping WordPress post")
         return None, None
@@ -3079,6 +3081,10 @@ def post_job_to_wordpress(job: dict) -> tuple:
         try:
             r = requests.post(WP_JOBS_URL, json=payload, headers=h,
                               auth=(WP_USER, WP_PASSWORD), timeout=20, allow_redirects=False)
+            if r.status_code in (401, 403):
+                post_job_to_wordpress.auth_rejected = True
+                log.error("WordPress rejected publishing (HTTP %s). Check application password and publishing permissions. Further posts paused for this run.", r.status_code)
+                return None, None
             r.raise_for_status()
             post = r.json()
             if post.get("status") != "publish" or not post.get("id"):
